@@ -1,0 +1,15 @@
+# =============================================================================
+# Netlist Generation – Python Dependencies
+# =============================================================================
+# Pin major.minor to allow compatible patch updates.
+# Regenerate with:  pip freeze --require-virtualenv > requirements.txt
+
+# -- Core scientific stack ------------------------------------------------
+numpy>=2.2,<3
+scipy>=1.15,<2
+opencv-python>=4.13,<5
+matplotlib>=3.10,<4
+networkx>=3.4,<4
+
+# -- Object detection -----------------------------------------------------
+ultralytics>=8.4,<9

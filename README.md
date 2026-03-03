@@ -15,13 +15,14 @@ This repository contains the electrical circuit dataset used for training and ev
 - [Data Format](#data-format)
 - [Directory Structure](#directory-structure)
 - [Sample Images](#sample-images)
+- [Netlist Generation](#netlist-generation)
 - [Usage](#usage)
 - [License](#license)
 - [Contact](#contact)
 
 ## 📖 Citation
 
-If you use this dataset in your research, please cite our paper:
+If you use this dataset or the netlist generation in your research, please cite our paper:
 
 ```bibtex
 @misc{knievel2025aitee,
@@ -137,23 +138,51 @@ Additional metadata is available in `notes.json` with COCO-style class informati
 
 ## 📂 Directory Structure
 
+### Repository
+
 ```
 aitee-dataset/
 ├── README.md                  # This file
 ├── LICENSE                    # Apache 2.0 License
-├── CITATION.cff              # Citation metadata
-├── classes.txt               # Class ID to name mapping
-├── notes.json               # Additional dataset metadata
-├── beispiel_label.png       # Example annotated image
-├── aitee_dataset.zip        # Complete dataset archive
-├── images/                  # Circuit diagram images (831 files)
-│   ├── 001e3586-s-0003-v-0001-0021.png
-│   ├── 00d6b8bc-s-0002-v-0002-0017.png
-│   └── ...
-└── labels/                  # YOLO format annotations (831 files)
-    ├── 001e3586-s-0003-v-0001-0021.txt
-    ├── 00d6b8bc-s-0002-v-0002-0017.txt
-    └── ...
+├── CITATION.cff               # Citation metadata
+├── classes.txt                # Class ID to name mapping
+├── notes.json                # Additional dataset metadata
+├── beispiel_label.png        # Example annotated image
+├── aitee_dataset.zip         # Complete dataset archive (see below)
+└── netlist-generation/       # Image-to-netlist conversion pipeline
+    ├── main.py               # Entry point and batch processing
+    ├── PreprocessingNetlist.py # Core processing and netlist logic
+    ├── requirements.txt      # Python dependencies
+    └── models/               # Trained YOLO object detection models
+        ├── nano.pt
+        ├── small.pt
+        ├── medium.pt
+        └── large.pt
+```
+
+### Dataset Archive (`aitee_dataset.zip`)
+
+The zip archive contains the full dataset with all images, annotations, and a pre-configured train/val split ready for YOLO training:
+
+```
+aitee_dataset.zip
+└── dataset/
+    ├── dataset.yaml           # YOLO training configuration
+    ├── images/                # All circuit diagram images (831 files)
+    │   ├── 001e3586-s-0003-v-0001-0021.png
+    │   ├── 00d6b8bc-s-0002-v-0002-0017.png
+    │   └── ...
+    ├── labels/                # All YOLO format annotations (831 files)
+    │   ├── 001e3586-s-0003-v-0001-0021.txt
+    │   ├── 00d6b8bc-s-0002-v-0002-0017.txt
+    │   └── ...
+    └── split/                 # Pre-split dataset (ready for YOLO training)
+        ├── images/
+        │   ├── train/         # Training images (~80%)
+        │   └── val/           # Validation images (~20%)
+        └── labels/
+            ├── train/         # Training labels
+            └── val/           # Validation labels
 ```
 
 ## 🖼️ Sample Images
@@ -162,29 +191,71 @@ aitee-dataset/
 ![Example with Annotations](beispiel_label.png)
 *Caption: A circuit diagram showing various components with bounding box annotations for resistors, voltage sources, and component identifiers.*
 
-## 🚀 Usage
+## � Netlist Generation
+
+The `netlist-generation/` directory contains a pipeline that automatically converts circuit diagram images into electrical netlists. Given an image of a circuit, it detects components and their connections and outputs a structured netlist representation.
+
+### How It Works
+
+1. **Image preprocessing** — The input image is scaled to a normalized resolution.
+2. **Object detection** — A trained YOLOv8 model identifies circuit components (resistors, voltage/current sources, ground symbols) and connection points (edges, junctions).
+3. **Edge extraction** — Canny edge detection and contour analysis recover the wiring between components after detected bounding boxes are masked out.
+4. **Connection analysis** — Candidate connection lines are generated between detected points, filtered for redundancy and plausibility using a Line-Loss Metric metric.
+5. **Netlist generation** — Intersections with component bounding boxes are resolved and connection nodes are clustered to produce the final netlist, where each component is mapped to its two terminal nodes.
+
+### Files
+
+| File | Description |
+|------|-------------|
+| `main.py` | Entry point — configures paths, runs single or batch processing, exports results, and generates performance plots |
+| `PreprocessingNetlist.py` | Core library — image preprocessing, YOLO evaluation, line computation, intersection logic, netlist creation, and visualization helpers |
+| `requirements.txt` | Python dependencies |
+| `models/` | Trained YOLOv8 model weights (`nano.pt`, `small.pt`, `medium.pt`, `large.pt`) |
+
+### Requirements
+
+```bash
+pip install -r netlist-generation/requirements.txt
+```
+
+Key dependencies: `opencv-python`, `numpy`, `scipy`, `networkx`, `matplotlib`, and `ultralytics` (YOLOv8).
+
+Pre-trained YOLO model weights are included in `netlist-generation/models/` in four sizes (nano, small, medium, large). Set the `MODEL_PATH` variable in `main.py` to select which model to use.
+
+### Quick Start
+
+```python
+# Process a single circuit image
+python netlist-generation/main.py
+```
+
+Configure `SINGLE_IMAGE` in `main.py` to process one image, or leave it as `None` to run batch processing over the full dataset. Visualization options can be toggled via the `show_config` dictionary.
+
+## �🚀 Usage
 
 ### Loading the Dataset
 
 For **YOLOv8/YOLOv5** training:
 
-```python
-# Create a data.yaml file
-data_yaml = """
-train: path/to/aitee-dataset/images
-val: path/to/aitee-dataset/images  # Split as needed
+The archive includes a ready-to-use `dataset/dataset.yaml` with the pre-configured split:
+
+```yaml
+path: ./dataset
+train: split/images/train
+val: split/images/val
 nc: 11
 names: ['E', 'GND', 'I', 'P', 'R', 'V', 'ident-i', 'ident-i-dir', 'ident-res', 'ident-v', 'ident-v-dir']
-"""
+```
 
-# Train YOLOv8
+```python
+# Unzip the archive and train directly using the included dataset.yaml
 from ultralytics import YOLO
 model = YOLO('yolov8n.pt')
-model.train(data='data.yaml', epochs=100)
+model.train(data='path/to/dataset/dataset.yaml', epochs=100)
 ```
 
 ### Dataset Splitting
-The dataset should be split into training, validation, and test sets according to your requirements. A common split is 70% train, 20% validation, 10% test.
+The dataset archive includes a pre-configured train/val split (`dataset/split/`) with training and validation images (approx. 80/20 split), as reported in the associated paper. The `dataset.yaml` file in the archive is pre-configured to point to these split directories for use directly with YOLO training.
 
 ### Preprocessing
 - Images are provided in their original resolution
